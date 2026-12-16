@@ -111,6 +111,15 @@ FIELD_LABELS = {
 }
 
 
+ROBLOX_WARNING = (
+    "⚠️ <b>Важно!</b> Пополнение по username <b>не работает</b> на аккаунтах "
+    "<b>Roblox Kids</b> (детский, 5–8 лет) и <b>Roblox Select</b> (9–15 лет). "
+    "Подходит только обычный аккаунт Roblox (16+).\n"
+    "Если в приложении у аккаунта особый цветной фон, это Kids или Select. "
+    "Не уверены в типе аккаунта — сначала напишите в поддержку, потом оплачивайте."
+)
+
+
 def get_prices(method: str) -> dict:
     if method == "username":
         return config.USERNAME_PRICES
@@ -289,7 +298,8 @@ async def cb_back_main(call: CallbackQuery, state: FSMContext) -> None:
 async def cb_method_username(call: CallbackQuery) -> None:
     await call.message.edit_text(
         "🎮 <b>Пополнение по Roblox Username</b>\n\n"
-        "Robux зачисляются напрямую на ваш аккаунт Roblox.\n"
+        "Robux зачисляются напрямую на ваш аккаунт Roblox.\n\n"
+        f"{ROBLOX_WARNING}\n\n"
         "Выберите количество 👇",
         reply_markup=price_kb("username"),
     )
@@ -362,6 +372,7 @@ async def cb_buy(call: CallbackQuery, state: FSMContext) -> None:
             f"🧾 <b>Заказ {order_number}</b>\n"
             f"Количество: <b>{amount} Robux</b>\n"
             f"Сумма к оплате: <b>{price} сом</b>\n\n"
+            f"{ROBLOX_WARNING}\n\n"
             "Введите ваш <b>Roblox Username</b> (точно как в игре, без ошибок):",
         )
     elif method == "gold":
