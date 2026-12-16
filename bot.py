@@ -58,10 +58,56 @@ GOLD_COSTS = {
     500: 550,
 }
 
+# ======================= ЗВЁЗДЫ TELEGRAM: ЦЕНЫ =======================
+# Цена продажи, сом (50 звёзд = 80, остальные около 1.65 сом за звезду)
+STARS_PRICES = {
+    50: 80,
+    75: 125,
+    100: 165,
+    150: 250,
+    200: 330,
+    250: 415,
+    350: 580,
+    500: 825,
+}
+
+# Твоя закупка, сом (1.46 сом за звезду, считается от 50 звёзд = 73 сом)
+STARS_COSTS = {
+    50: 73,
+    75: 109.5,
+    100: 146,
+    150: 219,
+    200: 292,
+    250: 365,
+    350: 511,
+    500: 730,
+}
+
+COSTS_BY_METHOD = {
+    "gold": GOLD_COSTS,
+    "stars": STARS_COSTS,
+}
+
 METHOD_LABELS = {
     "username": "Username",
     "gift": "Гифт-код",
     "gold": "Голда",
+    "stars": "Telegram Stars",
+}
+
+CONFIRM_TEXT = {
+    "gold": "Голда будет выдана",
+    "stars": "Звёзды будут отправлены",
+}
+
+DONE_TEXT = {
+    "gold": "Голда выдана",
+    "stars": "Звёзды отправлены",
+}
+
+FIELD_LABELS = {
+    "gold": "ID игрока",
+    "stars": "Telegram username",
 }
 
 
@@ -70,11 +116,13 @@ def get_prices(method: str) -> dict:
         return config.USERNAME_PRICES
     if method == "gift":
         return config.GIFT_PRICES
+    if method == "stars":
+        return STARS_PRICES
     return GOLD_PRICES
 
 
 def unit(method: str) -> str:
-    return "голды" if method == "gold" else "Robux"
+    return {"gold": "голды", "stars": "звёзд"}.get(method, "Robux")
 
 
 # ======================= БАЗА ДАННЫХ =======================
@@ -168,11 +216,20 @@ class SupportStates(StatesGroup):
 
 def main_menu_kb() -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text="🎮 Пополнить по Username", callback_data="method_username")
-    kb.button(text="🎁 Пополнить по гифт-коду", callback_data="method_gift")
-    kb.button(text="🪙 Пополнить голду по ID", callback_data="method_gold")
+    kb.button(text="💎 Робуксы", callback_data="cat_robux")
+    kb.button(text="🪙 Голда по ID", callback_data="method_gold")
+    kb.button(text="⭐ Telegram Stars", callback_data="method_stars")
     kb.button(text="📦 Мои заказы", callback_data="my_orders")
     kb.button(text="🆘 Поддержка", callback_data="support")
+    kb.adjust(1)
+    return kb.as_markup()
+
+
+def robux_menu_kb() -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.button(text="🎮 Пополнить по Username", callback_data="method_username")
+    kb.button(text="🎁 Пополнить по гифт-коду", callback_data="method_gift")
+    kb.button(text="⬅️ Назад", callback_data="back_main")
     kb.adjust(1)
     return kb.as_markup()
 
@@ -182,7 +239,8 @@ def price_kb(method: str) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for amount, price in prices.items():
         kb.button(text=f"{amount} {unit(method)} — {price} сом", callback_data=f"buy_{method}_{amount}")
-    kb.button(text="⬅️ Назад", callback_data="back_main")
+    back = "cat_robux" if method in ("username", "gift") else "back_main"
+    kb.button(text="⬅️ Назад", callback_data=back)
     kb.adjust(1)
     return kb.as_markup()
 
@@ -211,7 +269,7 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
     await state.clear()
     await message.answer(
         f"👋 Добро пожаловать в <b>{config.SHOP_NAME}</b>!\n\n"
-        "Быстрое пополнение Robux 💎 и голды по ID 🪙\n"
+        "Robux 💎, голда по ID 🪙 и Telegram Stars ⭐\n"
         "Выберите, что хотите купить 👇",
         reply_markup=main_menu_kb(),
     )
@@ -260,6 +318,26 @@ async def cb_method_gold(call: CallbackQuery) -> None:
     await call.answer()
 
 
+@router.callback_query(F.data == "cat_robux")
+async def cb_cat_robux(call: CallbackQuery) -> None:
+    await call.message.edit_text(
+        "💎 <b>Robux</b>\n\nВыберите способ пополнения 👇",
+        reply_markup=robux_menu_kb(),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data == "method_stars")
+async def cb_method_stars(call: CallbackQuery) -> None:
+    await call.message.edit_text(
+        "⭐ <b>Telegram Stars</b>\n\n"
+        "Звёзды отправляются на ваш Telegram username.\n"
+        "Выберите количество 👇",
+        reply_markup=price_kb("stars"),
+    )
+    await call.answer()
+
+
 # ======================= СОЗДАНИЕ ЗАКАЗА =======================
 
 @router.callback_query(F.data.startswith("buy_"))
@@ -294,6 +372,14 @@ async def cb_buy(call: CallbackQuery, state: FSMContext) -> None:
             f"Сумма к оплате: <b>{price} сом</b>\n\n"
             "Введите ваш <b>игровой ID</b> (точно, без ошибок), на него придёт голда:",
         )
+    elif method == "stars":
+        await state.set_state(OrderStates.waiting_username)
+        await call.message.answer(
+            f"🧾 <b>Заказ {order_number}</b>\n"
+            f"Количество: <b>{amount} звёзд</b>\n"
+            f"Сумма к оплате: <b>{price} сом</b>\n\n"
+            "Введите ваш <b>Telegram username</b> (например @username), на него отправим звёзды:",
+        )
     else:
         await send_payment_step(call.message, state, order_id, order_number, amount, price, method)
 
@@ -305,8 +391,10 @@ async def process_roblox_username(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     order_id = data["order_id"]
     roblox_name = message.text.strip()
-    db_set_roblox_username(order_id, roblox_name)
     order = db_get_order(order_id)
+    if order["method"] == "stars" and not roblox_name.startswith("@"):
+        roblox_name = "@" + roblox_name
+    db_set_roblox_username(order_id, roblox_name)
 
     await message.answer(f"✅ Принято: <b>{html.escape(roblox_name)}</b>")
     await send_payment_step(
@@ -360,13 +448,13 @@ async def process_receipt(message: Message, state: FSMContext) -> None:
         f"Способ: {method_label}\n"
     )
     if order["roblox_username"]:
-        field = "ID игрока" if order["method"] == "gold" else "Roblox username"
+        field = FIELD_LABELS.get(order["method"], "Roblox username")
         caption += f"{field}: <b>{html.escape(order['roblox_username'])}</b>\n"
     caption += f"Сумма: {order['amount']} {unit(order['method'])} — {order['price']} сом"
-    if order["method"] == "gold":
-        cost = GOLD_COSTS.get(order["amount"])
-        if cost is not None:
-            caption += f"\nТвоя прибыль: {order['price'] - cost} сом"
+    costs = COSTS_BY_METHOD.get(order["method"])
+    if costs and order["amount"] in costs:
+        profit = order["price"] - costs[order["amount"]]
+        caption += f"\nТвоя прибыль: {profit:g} сом"
 
     photo_id = message.photo[-1].file_id
     for admin_id in config.ADMIN_IDS:
@@ -397,7 +485,7 @@ async def cb_admin_confirm(call: CallbackQuery) -> None:
     order_id = int(call.data.split("_")[1])
     order = db_get_order(order_id)
     db_set_status(order_id, "paid")
-    what = "Голда будет выдана" if order["method"] == "gold" else "Робуксы будут зачислены"
+    what = CONFIRM_TEXT.get(order["method"], "Робуксы будут зачислены")
     await bot.send_message(
         order["user_id"],
         f"✅ Оплата по заказу <b>{order['order_number']}</b> подтверждена!\n"
@@ -417,7 +505,7 @@ async def cb_admin_done(call: CallbackQuery) -> None:
     order_id = int(call.data.split("_")[1])
     order = db_get_order(order_id)
     db_set_status(order_id, "completed")
-    what = "Голда выдана" if order["method"] == "gold" else "Робуксы зачислены"
+    what = DONE_TEXT.get(order["method"], "Робуксы зачислены")
     await bot.send_message(
         order["user_id"],
         f"🎉 Заказ <b>{order['order_number']}</b> выполнен! {what}.\n"
